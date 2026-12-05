@@ -44,6 +44,9 @@ jobs:
       - name: Build
         run: npm run build
 
+      - name: Build offline (single-file) version
+        run: npm run build:offline
+
       - name: Smoke-test the production bundle
         run: |
           set -euo pipefail
@@ -63,11 +66,27 @@ jobs:
           curl -fsS -o /dev/null -w 'customer image -> %{http_code}\n' \
             "http://127.0.0.1:8080/src/assets/images/customer_calm_1796506842753.jpg"
 
+      - name: Verify offline single-file build
+        run: |
+          node - <<'NODE'
+          const fs = require('node:fs');
+          const html = fs.readFileSync('dist-offline/index.html', 'utf8');
+          const fail = (msg) => { console.error('✗ ' + msg); process.exit(1); };
+          if (/<script[^>]*\bsrc=/.test(html)) fail('offline html still loads an external script');
+          if (!html.includes('<script type="module">')) fail('inline module script missing');
+          if (html.includes('./src/assets/') || html.includes('/src/assets/images/')) {
+            fail('image paths are still external');
+          }
+          const uris = html.match(/data:image\/(jpeg|png|webp);base64,/g) || [];
+          if (uris.length < 6) fail('expected 6 embedded images, found ' + uris.length);
+          console.log(`✓ offline html OK: ${(Buffer.byteLength(html) / 1048576).toFixed(2)} MB, ${uris.length} images embedded`);
+          NODE
+
       - name: Package release zip
         run: |
           set -euo pipefail
           mkdir -p package/"$ZIP_NAME"
-          cp -r dist src public .github index.html package.json package-lock.json \
+          cp -r dist dist-offline src public scripts .github index.html package.json package-lock.json \
             tsconfig.json vite.config.ts metadata.json .env.example .gitignore README.md \
             package/"$ZIP_NAME"/
           (cd package && zip -rq "../$ZIP_NAME.zip" "$ZIP_NAME")
@@ -78,6 +97,13 @@ jobs:
         with:
           name: ${{ env.ZIP_NAME }}-dist
           path: dist/
+          retention-days: 30
+
+      - name: Upload offline single-file build
+        uses: actions/upload-artifact@v6
+        with:
+          name: ${{ env.ZIP_NAME }}-offline-html
+          path: dist-offline/index.html
           retention-days: 30
 
       - name: Upload release zip

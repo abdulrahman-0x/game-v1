@@ -9,7 +9,9 @@
 ```
 mataam-ala-mazajak/
 ├── .github/workflows/    ← GitHub Action للبناء والتغليف
-├── dist/                 ← نسخة جاهزة للتشغيل (مبنية بـ Vite) — ابدأ من هنا
+├── dist-offline/
+│   └── index.html         ← ⭐ نسخة أوفلاين: ملف واحد، افتحه بالنقر المزدوج فورًا
+├── dist/                  ← نسخة للاستضافة على خادم (Vite build)
 ├── src/                   ← كود المصدر (React + TypeScript + Three.js)
 ├── public/                ← ملفات ثابتة
 ├── index.html
@@ -22,9 +24,45 @@ mataam-ala-mazajak/
 └── README.md              ← هذا الملف
 ```
 
-## التشغيل السريع (النسخة المبنية)
+## ليه تظهر شاشة بيضاء عند فتح `index.html`؟
 
-اللعبة تحتاج أن تُخدَم من خادم محلي (لا تفتح `dist/index.html` بالنقر المباشر، لأن المتصفح يمنع تحميل الوحدات من `file://`).
+النسخة العادية من Vite تُنتج:
+
+```html
+<script type="module" src="/assets/index-xxxx.js"></script>
+```
+
+والمتصفح **يحجب** هذا النوع من الملفات عند فتح الصفحة من القرص مباشرة (`file://`):
+
+- وحدات ES (`type="module"`) لا تُحمَّل من `file://` لأسباب أمنية (CORS).
+- المسارات المطلقة (`/assets/...`, `/src/assets/...`) تعني جذر القرص `C:\` أو `/` وليس مجلد المشروع.
+
+النتيجة: الصفحة تُفتح لكنها تبقى فارغة. الحل إمّا خادم محلي، أو **النسخة الأوفلاين** أدناه.
+
+## ⭐ التشغيل المباشر بدون خادم
+
+افتح الملف:
+
+```
+dist-offline/index.html
+```
+
+بالنقر المزدوج في أي متصفح. هذه نسخة **ملف واحد** (~5.6 ميجابايت):
+
+- JavaScript وCSS مضمّنان داخل الصفحة (بدون أي طلب ملفات خارجية).
+- الصور الست مضمّنة كـ base64.
+- لا تحتاج Node ولا خادم ولا إنترنت (الخطوط فقط تُحمَّل من Google، ولو انقطعت يعمل البديل).
+
+لتوليدها من المصدر:
+
+```bash
+npm install --legacy-peer-deps
+npm run build:offline
+```
+
+> ملاحظة: النسخة الأوفلاين مخصّصة للعب المباشر/التوزيع. للاستضافة استخدم `dist/` مع خادم يخدم من الجذر.
+
+## التشغيل عبر خادم محلي (نسخة dist)
 
 من داخل مجلد المشروع:
 
@@ -51,9 +89,10 @@ npm run dev                      # http://localhost:3000
 أوامر أخرى:
 
 ```bash
-npm run build     # إنتاج dist/
-npm run preview   # معاينة النسخة المبنية
-npm run lint      # فحص TypeScript (tsc --noEmit)
+npm run build           # إنتاج dist/ (للاستضافة)
+npm run build:offline   # إنتاج dist-offline/index.html (ملف واحد يعمل بالنقر المزدوج)
+npm run preview         # معاينة النسخة المبنية
+npm run lint           # فحص TypeScript (tsc --noEmit)
 ```
 
 ## التقنيات
@@ -75,12 +114,14 @@ npm run lint      # فحص TypeScript (tsc --noEmit)
 
 1. تثبيت Node.js 22 وتشغيل `npm ci --legacy-peer-deps` مع تخزين مؤقت للحزم.
 2. فحص TypeScript (`npm run lint`).
-3. البناء (`npm run build`).
+3. البناء (`npm run build`) ثم النسخة الأوفلاين (`npm run build:offline`).
 4. **اختبار دخان** للنسخة المبنية: يشغّل خادمًا مؤقتًا ويتأكد أن `index.html` والـJS والـCSS وصور الزبائن تُرجع `200`.
-5. تجهيز الحزمة `mataam-ala-mazajak.zip`.
-6. رفع مخرجين كـ Artifacts (مدة الحفظ 30 يومًا):
-   - `mataam-ala-mazajak-dist` — مجلد `dist/` جاهز للنشر.
-   - `mataam-ala-mazajak-zip` — نفس ملف ZIP الذي استلمته.
+5. **تحقق من النسخة الأوفلاين**: لا يوجد أي سكربت خارجي، الـJS مضمّن، والصور الست مضمّنة كـ base64.
+6. تجهيز الحزمة `mataam-ala-mazajak.zip`.
+7. رفع ثلاثة مخرجات كـ Artifacts (مدة الحفظ 30 يومًا):
+   - `mataam-ala-mazajak-dist` — مجلد `dist/` جاهز للنشر على استضافة.
+   - `mataam-ala-mazajak-offline-html` — ملف `index.html` الواحد الذي يعمل بالنقر المزدوج.
+   - `mataam-ala-mazajak-zip` — الحزمة الكاملة.
 
 **تحميل الحزمة:** تبويب *Actions* ← آخر تشغيل ناجح ← قسم *Artifacts* أسفل الصفحة.
 
