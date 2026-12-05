@@ -1,0 +1,96 @@
+name: Build & Package
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  NODE_VERSION: '22'
+  ZIP_NAME: mataam-ala-mazajak
+
+jobs:
+  build:
+    name: Build, test & package
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Setup Node.js ${{ env.NODE_VERSION }}
+        uses: actions/setup-node@v6
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+
+      - name: Install dependencies
+        # --legacy-peer-deps: vite 8 vs @tailwindcss/vite / @vitejs/plugin-react peer ranges
+        run: npm ci --legacy-peer-deps --no-audit --no-fund
+
+      - name: Type-check
+        run: npm run lint
+
+      - name: Build
+        run: npm run build
+
+      - name: Smoke-test the production bundle
+        run: |
+          set -euo pipefail
+          test -f dist/index.html
+          test -d dist/src/assets/images
+          python3 -m http.server 8080 --bind 127.0.0.1 --directory dist &
+          SERVER_PID=$!
+          trap 'kill "$SERVER_PID" 2>/dev/null || true' EXIT
+          for i in $(seq 1 20); do
+            curl -fsS -o /dev/null http://127.0.0.1:8080/ && break
+            sleep 0.5
+          done
+          curl -fsS -o /dev/null -w 'index.html -> %{http_code}\n' http://127.0.0.1:8080/
+          for f in $(cd dist && find assets -type f); do
+            curl -fsS -o /dev/null -w "$f -> %{http_code}\n" "http://127.0.0.1:8080/$f"
+          done
+          curl -fsS -o /dev/null -w 'customer image -> %{http_code}\n' \
+            "http://127.0.0.1:8080/src/assets/images/customer_calm_1796506842753.jpg"
+
+      - name: Package release zip
+        run: |
+          set -euo pipefail
+          mkdir -p package/"$ZIP_NAME"
+          cp -r dist src public .github index.html package.json package-lock.json \
+            tsconfig.json vite.config.ts metadata.json .env.example .gitignore README.md \
+            package/"$ZIP_NAME"/
+          (cd package && zip -rq "../$ZIP_NAME.zip" "$ZIP_NAME")
+          unzip -l "$ZIP_NAME.zip" | tail -1
+
+      - name: Upload built site (dist)
+        uses: actions/upload-artifact@v6
+        with:
+          name: ${{ env.ZIP_NAME }}-dist
+          path: dist/
+          retention-days: 30
+
+      - name: Upload release zip
+        uses: actions/upload-artifact@v6
+        with:
+          name: ${{ env.ZIP_NAME }}-zip
+          path: ${{ env.ZIP_NAME }}.zip
+          retention-days: 30
+
+      - name: Attach zip to GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" "$ZIP_NAME.zip" \
+            --title "$GITHUB_REF_NAME" --generate-notes
